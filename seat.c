@@ -277,6 +277,49 @@ handle_keybinding(struct cg_server *server, xkb_keysym_t sym)
 	return true;
 }
 
+/* Safe way out of the kiosk: Ctrl+Alt+Backspace twice within 3 seconds.
+ * Disconnects the exam browser and shuts the compositor down normally, so the
+ * console, seat and logind sessions are handed back cleanly. (SysRq+K is not
+ * safe: it also kills systemd-logind, which holds the console open.) */
+#define SEB_KIOSK_EXIT_WINDOW_MS 3000
+
+static void
+handle_emergency_exit_idle(void *data)
+{
+	struct cg_server *server = data;
+	wlr_log(WLR_INFO, "seb-kiosk: exit requested with Ctrl+Alt+Backspace");
+	wl_display_destroy_clients(server->wl_display);
+	server_terminate(server);
+}
+
+static bool
+handle_emergency_exit(struct cg_server *server, uint32_t modifiers, const xkb_keysym_t *syms, int nsyms,
+		      uint32_t time_msec)
+{
+	static uint32_t first_press_ms;
+	static bool armed;
+	if ((modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) != (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) {
+		return false;
+	}
+	bool backspace = false;
+	for (int i = 0; i < nsyms; i++) {
+		backspace |= syms[i] == XKB_KEY_BackSpace || syms[i] == XKB_KEY_Terminate_Server;
+	}
+	if (!backspace) {
+		return false;
+	}
+	if (armed && time_msec - first_press_ms <= SEB_KIOSK_EXIT_WINDOW_MS) {
+		armed = false;
+		wl_event_loop_add_idle(wl_display_get_event_loop(server->wl_display), handle_emergency_exit_idle,
+				       server);
+	} else {
+		armed = true;
+		first_press_ms = time_msec;
+		wlr_log(WLR_INFO, "seb-kiosk: press Ctrl+Alt+Backspace again within 3 s to exit");
+	}
+	return true;
+}
+
 static void
 handle_key_event(struct wlr_keyboard *keyboard, struct cg_seat *seat, void *data)
 {
@@ -290,7 +333,10 @@ handle_key_event(struct wlr_keyboard *keyboard, struct cg_seat *seat, void *data
 
 	bool handled = false;
 	uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard);
-	if ((modifiers & WLR_MODIFIER_ALT) && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		handled = handle_emergency_exit(seat->server, modifiers, syms, nsyms, event->time_msec);
+	}
+	if (!handled && (modifiers & WLR_MODIFIER_ALT) && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		/* If Alt is held down and this button was pressed, we
 		 * attempt to process it as a compositor
 		 * keybinding. */

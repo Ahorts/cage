@@ -25,6 +25,8 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_export_dmabuf_v1.h>
+#include <wlr/types/wlr_ext_image_capture_source_v1.h>
+#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>
@@ -56,6 +58,7 @@
 #include "idle_inhibit_v1.h"
 #include "output.h"
 #include "seat.h"
+#include "seb_capture_guard.h"
 #include "seb_kiosk.h"
 #include "server.h"
 #include "view.h"
@@ -496,6 +499,17 @@ main(int argc, char *argv[])
 		goto end;
 	}
 
+	/* Screen capture for getDisplayMedia, through the ext image-copy protocol only
+	 * (xdg-desktop-portal-wlr 0.8 streams continuously only through it). The output
+	 * source manager is the capture guard (seb_capture_guard.c), which leaves SEB out
+	 * of the capture like Windows SEB. seb_kiosk.c offers both to the portal only. */
+	if (!wlr_ext_image_copy_capture_manager_v1_create(server.wl_display, 1) ||
+	    !seb_capture_guard_create(&server)) {
+		wlr_log(WLR_ERROR, "Unable to create the image copy capture managers");
+		ret = 1;
+		goto end;
+	}
+
 	if (!wlr_single_pixel_buffer_manager_v1_create(server.wl_display)) {
 		wlr_log(WLR_ERROR, "Unable to create the single pixel buffer manager");
 		ret = 1;
@@ -620,6 +634,7 @@ main(int argc, char *argv[])
 	} else {
 		wlr_log(WLR_DEBUG, "Cage " CAGE_VERSION " is running on Wayland display %s", socket);
 	}
+	seb_capture_guard_reset();
 
 #if CAGE_HAS_XWAYLAND
 	if (xwayland) {

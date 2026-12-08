@@ -92,9 +92,29 @@ if scdoc.found()
   endforeach
 endif
 
+wayland_scanner = find_program(
+  dependency('wayland-scanner', native: true).get_variable('wayland_scanner'), native: true)
+wl_protocol_dir = dependency('wayland-protocols').get_variable('pkgdatadir')
+capture_source_xml = wl_protocol_dir / 'staging/ext-image-capture-source/ext-image-capture-source-v1.xml'
+capture_source_protocol = [
+  custom_target('ext-image-capture-source-v1-protocol.h', input: capture_source_xml,
+    output: 'ext-image-capture-source-v1-protocol.h',
+    command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@']),
+  custom_target('ext-image-capture-source-v1-protocol.c', input: capture_source_xml,
+    output: 'ext-image-capture-source-v1-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
+  # Referenced by the capture-source protocol (toplevel sources, never offered).
+  custom_target('ext-foreign-toplevel-list-v1-protocol.c',
+    input: wl_protocol_dir / 'staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml',
+    output: 'ext-foreign-toplevel-list-v1-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
+]
+
 cage_sources = [
   'cage.c',
   'seb_kiosk.c',
+  'seb_capture_guard.c',
+  capture_source_protocol,
   'idle_inhibit_v1.c',
   'output.c',
   'seat.c',

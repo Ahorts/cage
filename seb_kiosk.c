@@ -111,6 +111,27 @@ client_allowed(const struct wl_client *client)
 	return uid == getuid() && is_primary_or_descendant(pid);
 }
 
+/* Screen capture is only offered to the root-installed screen-sharing portal
+ * that seb-kiosk-session starts for the exam (getDisplayMedia in the exam page).
+ * It shares exactly this kiosk screen; nothing outside the session can reach it. */
+#define SEB_KIOSK_SCREENCAST_PORTAL "/usr/lib/safe-exam-browser/xdg-desktop-portal-wlr"
+
+static bool
+client_is_screencast_portal(const struct wl_client *client)
+{
+	pid_t pid;
+	wl_client_get_credentials((struct wl_client *)client, &pid, NULL, NULL);
+	char path[64];
+	char exe[PATH_MAX];
+	snprintf(path, sizeof(path), "/proc/%d/exe", (int)pid);
+	ssize_t length = readlink(path, exe, sizeof(exe) - 1);
+	if (length <= 0) {
+		return false;
+	}
+	exe[length] = '\0';
+	return strcmp(exe, SEB_KIOSK_SCREENCAST_PORTAL) == 0;
+}
+
 static bool
 interface_allowed(const char *name)
 {
@@ -130,6 +151,14 @@ global_filter(const struct wl_client *client, const struct wl_global *global, vo
 		return false;
 	}
 	const char *name = wl_global_get_interface(global)->name;
+	if (strcmp(name, "zwlr_screencopy_manager_v1") == 0) {
+		/* Captures the real screen, bypassing the capture guard: never offered. */
+		return false;
+	}
+	if (strcmp(name, "ext_image_copy_capture_manager_v1") == 0 ||
+	    strcmp(name, "ext_output_image_capture_source_manager_v1") == 0) {
+		return client_is_screencast_portal(client);
+	}
 	return interface_allowed(name);
 }
 

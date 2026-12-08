@@ -40,9 +40,11 @@ endif
 wlroots        = dependency('wlroots-0.20', fallback: ['wlroots', 'wlroots'])
 wayland_server = dependency('wayland-server')
 xkbcommon      = dependency('xkbcommon')
+libinput       = dependency('libinput')
 math           = cc.find_library('m')
 
-have_xwayland = wlroots.get_variable(pkgconfig: 'have_xwayland', internal: 'have_xwayland') == 'true'
+# seb-kiosk: never run XWayland (X11 clients could not be confined by the client filter).
+have_xwayland = false
 
 version = '@0@'.format(meson.project_version())
 if fs.is_dir('.git')
@@ -92,6 +94,7 @@ endif
 
 cage_sources = [
   'cage.c',
+  'seb_kiosk.c',
   'idle_inhibit_v1.c',
   'output.c',
   'seat.c',
@@ -112,6 +115,7 @@ executable(
   dependencies: [
     wayland_server,
     wlroots,
+    libinput,
     xkbcommon,
     math,
   ],

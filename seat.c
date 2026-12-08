@@ -37,6 +37,7 @@
 
 #include "output.h"
 #include "seat.h"
+#include "seb_kiosk.h"
 #include "server.h"
 #include "view.h"
 #if CAGE_HAS_XWAYLAND
@@ -437,6 +438,10 @@ handle_new_input(struct wl_listener *listener, void *data)
 {
 	struct cg_seat *seat = wl_container_of(listener, seat, new_input);
 	struct wlr_input_device *device = data;
+
+	if (!seb_kiosk_input_allowed(device)) {
+		return;
+	}
 
 	switch (device->type) {
 	case WLR_INPUT_DEVICE_KEYBOARD:

@@ -56,6 +56,7 @@
 #include "idle_inhibit_v1.h"
 #include "output.h"
 #include "seat.h"
+#include "seb_kiosk.h"
 #include "server.h"
 #include "view.h"
 #include "xdg_shell.h"
@@ -246,7 +247,6 @@ usage(FILE *file, const char *cage)
 		" -h\t Display this help message\n"
 		" -m extend Extend the display across all connected outputs (default)\n"
 		" -m last Use only the last connected output\n"
-		" -s\t Allow VT switching\n"
 		" -v\t Show the version number and exit\n"
 		"\n"
 		" Use -- when you want to pass arguments to APPLICATION\n",
@@ -257,7 +257,7 @@ static bool
 parse_args(struct cg_server *server, int argc, char *argv[])
 {
 	int c;
-	while ((c = getopt(argc, argv, "dDhm:sv")) != -1) {
+	while ((c = getopt(argc, argv, "dDhm:v")) != -1) {
 		switch (c) {
 		case 'd':
 			server->xdg_decoration = true;
@@ -274,9 +274,6 @@ parse_args(struct cg_server *server, int argc, char *argv[])
 			} else if (strcmp(optarg, "extend") == 0) {
 				server->output_mode = CAGE_MULTI_OUTPUT_MODE_EXTEND;
 			}
-			break;
-		case 's':
-			server->allow_vt_switch = true;
 			break;
 		case 'v':
 			fprintf(stdout, "Cage version " CAGE_VERSION "\n");
@@ -305,6 +302,15 @@ main(int argc, char *argv[])
 	if (!parse_args(&server, argc, argv)) {
 		return 1;
 	}
+	/* seb-kiosk: VT switching is never allowed during an exam. */
+	server.allow_vt_switch = false;
+	if (optind >= argc) {
+		fprintf(stderr, "seb-kiosk: an application to run is required\n");
+		return 1;
+	}
+	if (!seb_kiosk_prepare_environment()) {
+		return 1;
+	}
 
 	wlr_log_init(server.log_level, NULL);
 
@@ -321,6 +327,7 @@ main(int argc, char *argv[])
 	}
 
 	wl_display_set_default_max_buffer_size(server.wl_display, 1024 * 1024);
+	seb_kiosk_install_filter(server.wl_display);
 	server.display_destroy.notify = handle_display_destroy;
 	wl_display_add_destroy_listener(server.wl_display, &server.display_destroy);
 
@@ -620,10 +627,11 @@ main(int argc, char *argv[])
 	}
 #endif
 
-	if (optind < argc && !spawn_primary_client(&server, argv + optind, &pid, &sigchld_source)) {
+	if (!spawn_primary_client(&server, argv + optind, &pid, &sigchld_source)) {
 		ret = 1;
 		goto end;
 	}
+	seb_kiosk_set_primary_pid(pid);
 
 	seat_center_cursor(server.seat);
 	wl_display_run(server.wl_display);
